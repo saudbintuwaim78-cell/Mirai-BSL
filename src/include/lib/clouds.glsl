@@ -1,8 +1,8 @@
 #ifndef CLOUDS_INCLUDED
 #define CLOUDS_INCLUDED
 
-#define CUMULUS_HEIGHT 180.0
-#define CUMULUS_THICKNESS 200.0
+#define CUMULUS_HEIGHT 170.0
+#define CUMULUS_THICKNESS 220.0
 #define CUMULUS_VOLUME_MAX_STEP_COUNTS 200
 #define CUMULUS_VOLUME_STEP_SPACE 20.0
 #define CUMULUS_VOLUME_STEP_SPACE_MIN 10.0
@@ -10,7 +10,7 @@
 #define CIRRUS_HEIGHT (CUMULUS_HEIGHT + CUMULUS_THICKNESS + 200.0)
 
 //terrain
-#define CUMULUS_SHADOW_CONTRIBUTION 0.8
+#define CUMULUS_SHADOW_CONTRIBUTION 0.65
 
 #define CUMULUS_SHADOW_MAX_STEPS 20
 #define CUMULUS_SHADOW_MIN_STEPS 5
@@ -89,20 +89,22 @@ float calcCumulusModel(vec3 pos, float time, float norain) {
     float hFraction = (pos.y - CUMULUS_HEIGHT) / CUMULUS_THICKNESS;
     if (hFraction <= 0.0 || hFraction >= 1.0) return 0.0;
 
-    vec2 windDir = vec2(0.0, time * 3.0);
-    vec2 basePos = (pos.xz + windDir) * 0.05;
+    vec2 windDir = vec2(0.0, time * 2.5);
+    vec2 basePos = (pos.xz + windDir) * 0.042;
 
     float base = voronoi2d(basePos);
     base += voronoi2d(basePos * 2.0) * 0.5;
     base += voronoi2d(basePos * 4.0) * 0.25;
     base += voronoi2d(basePos * 8.0) * 0.125;
-    base = linearstep(0.5 - norain * 0.28, 0.0, base * 0.533333) * 0.5;
+    // Slightly fuller, softer cloud coverage like BSL
+    base = linearstep(0.54 - norain * 0.26, 0.0, base * 0.533333) * 0.48;
 
-    base *= smoothstep(1.0, 0.5, hFraction); //top sculpting
-    base = linearstep(exp(-hFraction * 25.0), 1.0, base); //bottom sculpting
+    base *= smoothstep(1.0, 0.42, hFraction); //softer top billow rolloff
+    base = linearstep(exp(-hFraction * 18.0), 1.0, base); //flatter, softer cloud base
 
-    float worley = worley3d(pos * 0.15 + windDir.xxy * 0.1);
-    float wsculpting = linearstep(0.0, 1.0 - norain * 0.3, worley) * hFraction;
+    // Gentler worley carving for fluffy cotton edges instead of harsh cutouts
+    float worley = worley3d(pos * 0.12 + windDir.xxy * 0.08);
+    float wsculpting = linearstep(0.0, 1.0 - norain * 0.25, worley) * hFraction * 0.55;
     base = smoothstep(wsculpting, 1.0, base);
     return base;
 }
@@ -127,23 +129,23 @@ float calcDirectScattering(
     float lighting = 0.0;
     float modulator = max(lightDir.y, 0.0);
     float shadowM = modulator * 0.25 + 0.5;
-    float g = 0.9; //anisotropy factor
-    float b = 1.0 + modulator; //brightness
-    float a = 1.0; //shadow
+    float g = 0.86; //softer BSL silver-lining spread
+    float b = 1.25 + modulator * 1.15; //brighter sunlit cloud tops
+    float a = 0.82; //lighter self-shadowing so clouds stay bright and airy
 
     for (int j = 0; j < 4; j++) {
         float dphase = phase(costh, g, 1.0);
         lighting += b * dphase * exp(-shadow * stepSpace * a);
-        a *= shadowM * 0.4;
-        g *= 0.1;
-        b *= 0.8;
+        a *= shadowM * 0.42;
+        g *= 0.15;
+        b *= 0.84;
     }
 
-    float transmittance = exp(-extinction * 60.0);
+    float transmittance = exp(-extinction * 52.0);
     float powder = 1.0 - transmittance;
     float powder2 = powder * powder;
     float powder4 = powder2 * powder2;
-    powder = max(powder + powder4 * powder * (0.5 + modulator), transmittance);
+    powder = max(powder + powder4 * powder * (0.4 + modulator * 0.8), transmittance);
 
     lighting *= mix(powder, 1.0, costh * 0.5 + 0.5);
 
@@ -289,10 +291,12 @@ void applyCumulusClouds(
         atmScattering *= mix(groundTint, vec3(1.0), planetOd);
     }
 
-    clouds.rg *= mix(vec2(0.2, 0.0), vec2(1.0), smoothstep(0.0, 0.1, sunDir.y));
+    clouds.rg *= mix(vec2(0.24, 0.04), vec2(1.0), smoothstep(0.0, 0.1, sunDir.y));
 
-    vec3 cloudsColor = clouds.r * absorbColor * max(0.5, norain)
-        + clouds.g * scatterColor * 2.0;
+    // Warmer sunlit highlights + brighter soft ambient sky fill on cloud undersides
+    vec3 warmSunBoost = absorbColor * vec3(1.06, 1.01, 0.93);
+    vec3 cloudsColor = clouds.r * warmSunBoost * max(0.55, norain)
+        + clouds.g * scatterColor * 2.65;
     cloudsColor *= atmTransmittance * luminance(atmTransmittance);
     cloudsColor += atmScattering * (1.0 - clouds.a);
 
@@ -373,7 +377,7 @@ float calcCirrusModel(vec2 pos, float time) {
         amplitude *= 0.5;
     }
 
-    return smoothstep(0.2, 1.0, tdensity * 0.533333);
+    return smoothstep(0.24, 1.0, tdensity * 0.533333) * 0.65;
 }
 
 void applyCirrusClouds(
