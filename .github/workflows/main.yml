@@ -1,4 +1,4 @@
-name: Build Mirai-BSL iOS
+name: Build BirSaiL (All Platforms)
 
 on:
   workflow_dispatch:
@@ -6,8 +6,12 @@ on:
     branches: [ main ]
 
 jobs:
-  build-ios:
+  build-all:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [ios, android, windows]
 
     steps:
       - name: Checkout repository
@@ -18,18 +22,27 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Build iOS materials
-        run: python build.py ios
+      - name: Build ${{ matrix.platform }} materials
+        run: python build.py ${{ matrix.platform }}
 
-      - name: Package Mirai-BSL iOS .mcpack
+      - name: Package BirSail-${{ matrix.platform }}.mcpack
         run: |
+          python -c "
+          import json
+          with open('pack/manifest.json', 'r') as f:
+              data = json.load(f)
+          data['header']['name'] = 'BirSail (${{ matrix.platform }})'
+          data['header']['min_engine_version'] = [1, 21, 80]
+          with open('pack/manifest.json', 'w') as f:
+              json.dump(data, f, indent=2)
+          "
           mkdir -p pack/materials
-          cp -r output-ios/* pack/materials/
+          cp -r output-${{ matrix.platform }}/* pack/materials/
           cd pack
-          zip -r ../Mirai-BSL-iOS.mcpack .
+          zip -r ../BirSail-${{ matrix.platform }}.mcpack .
 
-      - name: Upload Mirai-BSL-iOS.mcpack
+      - name: Upload BirSail-${{ matrix.platform }}.mcpack
         uses: actions/upload-artifact@v4
         with:
-          name: Mirai-BSL-iOS
-          path: Mirai-BSL-iOS.mcpack
+          name: BirSail-${{ matrix.platform }}
+          path: BirSail-${{ matrix.platform }}.mcpack
