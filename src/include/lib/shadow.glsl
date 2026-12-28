@@ -21,6 +21,18 @@ const vec2 PCF_OFFSETS[4] = vec2[](
     vec2(0.5, 0.5)
 );
 
+// Wider 8-sample Poisson-style kernel for soft BSL shadow edges
+const vec2 PCF_OFFSETS_BSL[8] = vec2[](
+    vec2(-0.75, -0.35),
+    vec2(0.35, -0.75),
+    vec2(-0.35, 0.75),
+    vec2(0.75, 0.35),
+    vec2(-0.25, -0.25),
+    vec2(0.25, -0.25),
+    vec2(-0.25, 0.25),
+    vec2(0.25, 0.25)
+);
+
 float bilinearPCF(vec4 samples, vec2 weights, float compValue) {
     vec4 comp = step(compValue, samples);
     return mix(mix(comp.w, comp.z, weights.x), mix(comp.x, comp.y, weights.x), weights.y);
@@ -33,8 +45,9 @@ float bilinearTsm(vec4 samples, vec2 weights, float compValue, float falloff) {
 
 float calcFPShadow(vec3 worldPos, float nDotSd) {
     float slopeMask = clamp(nDotSd, NdLFloor.r, 1.0);
-    float zbias = CascadesParameters[0].g
-        + CascadesParameters[0].b * (sqrt(1.0 - (slopeMask * slopeMask)) / slopeMask);
+    // Tightened zbias to eliminate floating shadow gaps
+    float zbias = (CascadesParameters[0].g
+        + CascadesParameters[0].b * (sqrt(1.0 - (slopeMask * slopeMask)) / slopeMask)) * 0.25;
 
     vec3 projPos = (PlayerShadowProj * vec4(worldPos, 1.0)).xyz;
     projPos.z = min(projPos.z, 1.0);
@@ -64,7 +77,7 @@ float calcFPShadow(vec3 worldPos, float nDotSd) {
 
     float offsetScale =
         FirstPersonPlayerShadowsEnabledAndResolutionAndFilterWidthAndTextureDimensions.b
-        * shadowScale;
+        * shadowScale * 1.35;
 
     for (int i = 0; i < 4; i++) {
         vec2 uvOffset = uvShadow + PCF_OFFSETS[i] * offsetScale;
@@ -84,8 +97,9 @@ vec2 calcCascadeShadow(int cascadeIdx, vec3 worldPos, float nDotSd) {
     float falloff = length(CascadesShadowInvProj[cascadeIdx][2].xyz);
 
     float slopeMask = clamp(nDotSd, NdLFloor[cascadeIdx], 1.0);
-    float zbias = CascadesParameters[cascadeIdx].g
-        + CascadesParameters[cascadeIdx].b * (sqrt(1.0 - (slopeMask * slopeMask)) / slopeMask);
+    // Tightened depth bias so grass and thin foliage shadows sit flush on the ground
+    float zbias = (CascadesParameters[cascadeIdx].g
+        + CascadesParameters[cascadeIdx].b * (sqrt(1.0 - (slopeMask * slopeMask)) / slopeMask)) * 0.25;
 
 #if TRANSPILE_TARGET__GLSL
     vec2 uvShadow = projPos.xy * 0.5 + 0.5;
@@ -103,11 +117,12 @@ vec2 calcCascadeShadow(int cascadeIdx, vec3 worldPos, float nDotSd) {
 #endif
 
     vec2 result = vec2(0.0);
+    // Wider filter radius for soft BSL penumbra edges
     float offsetScale =
-        ShadowFilterOffsetAndRangeFarAndMapSizeAndNormalOffsetStrength.r * shadowScale;
+        ShadowFilterOffsetAndRangeFarAndMapSizeAndNormalOffsetStrength.r * shadowScale * 1.65;
 
-    for (int i = 0; i < 4; i++) {
-        vec2 uvOffset = uvShadow + PCF_OFFSETS[i] * offsetScale;
+    for (int i = 0; i < 8; i++) {
+        vec2 uvOffset = uvShadow + PCF_OFFSETS_BSL[i] * offsetScale;
         vec4 shadowSamples = textureGather(s_ShadowCascades, vec3(uvOffset, cascadeIdx), 0);
         vec2 weights = fract(
             uvOffset * ShadowFilterOffsetAndRangeFarAndMapSizeAndNormalOffsetStrength.b + 0.5
@@ -116,7 +131,7 @@ vec2 calcCascadeShadow(int cascadeIdx, vec3 worldPos, float nDotSd) {
         result.y += bilinearTsm(shadowSamples, weights, occluder, falloff);
     }
 
-    return result * 0.25;
+    return result * 0.125;
 }
 
 vec2 calcTShadow(vec3 worldPos, float nDotSd) {
@@ -142,8 +157,9 @@ vec2 calcTShadow(vec3 worldPos, float nDotSd) {
 
 vec2 calcShadowMap(vec3 worldPos, vec3 normal) {
     float nDotSd = clamp(dot(DirectionalLightSourceShadowDirection.xyz, normal), 0.0, 1.0);
+    // Reduced normal offset so grass and block base shadows don't detach
     float offsetStrength =
-        ShadowFilterOffsetAndRangeFarAndMapSizeAndNormalOffsetStrength.a * (1.0 - nDotSd);
+        ShadowFilterOffsetAndRangeFarAndMapSizeAndNormalOffsetStrength.a * (1.0 - nDotSd) * 0.35;
     vec3 biasedWPos = worldPos + normal * offsetStrength;
 
     vec2 shadowMap = calcTShadow(biasedWPos, nDotSd);
