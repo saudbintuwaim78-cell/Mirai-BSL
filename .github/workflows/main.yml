@@ -1,0 +1,35 @@
+name: Build Mirai-BSL iOS
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build-ios:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Build iOS materials
+        run: python build.py ios
+
+      - name: Package Mirai-BSL iOS .mcpack
+        run: |
+          mkdir -p pack/materials
+          cp -r output-ios/* pack/materials/
+          cd pack
+          zip -r ../Mirai-BSL-iOS.mcpack .
+
+      - name: Upload Mirai-BSL-iOS.mcpack
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mirai-BSL-iOS
+          path: Mirai-BSL-iOS.mcpack
