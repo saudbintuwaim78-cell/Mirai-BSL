@@ -146,12 +146,32 @@ vec3 calcAtmosphere(AtmosphereParams params) {
     return calcAtmosphereImpl(params, calcMly(params.lightDir.y));
 }
 
+// Bliss-style dreamy indigo, violet & magenta nebula sky for the End
+vec3 blissEndNebula(vec3 dir) {
+    float up = clamp(abs(dir.y), 0.0, 1.0);
+    float horizon = pow(1.0 - up, 3.2);
+    float nebulaBand = sin(dir.x * 3.0 + dir.z * 2.5 + dir.y * 4.0) * 0.5 + 0.5;
+    float nebulaGlow = smoothstep(0.25, 0.9, nebulaBand) * (1.0 - up * 0.65);
+
+    vec3 deepVoid = vec3(0.025, 0.012, 0.075);
+    vec3 royalViolet = vec3(0.16, 0.05, 0.34);
+    vec3 magentaHorizon = vec3(0.46, 0.14, 0.44);
+
+    vec3 sky = mix(deepVoid, royalViolet, nebulaGlow * 0.85);
+    sky = mix(sky, magentaHorizon, horizon * 0.72);
+    return sky;
+}
+
 vec3 calcAtmosphereEnd(AtmosphereParams params, out vec4 transmittance) {
-    return calcAtmosphereImpl(params, calcMly(abs(params.lightDir.y)), transmittance);
+    vec3 baseAtm = calcAtmosphereImpl(params, calcMly(abs(params.lightDir.y)), transmittance);
+    vec3 blissSky = blissEndNebula(normalize(params.rayDir));
+    return baseAtm * vec3(0.55, 0.25, 0.85) + blissSky * (1.0 - transmittance.rgb);
 }
 
 vec3 calcAtmosphereEnd(AtmosphereParams params) {
-    return calcAtmosphereImpl(params, calcMly(abs(params.lightDir.y)));
+    vec3 baseAtm = calcAtmosphereImpl(params, calcMly(abs(params.lightDir.y)));
+    vec3 blissSky = blissEndNebula(normalize(params.rayDir));
+    return baseAtm * vec3(0.55, 0.25, 0.85) + blissSky * 0.85;
 }
 
 void atmConstant(float norain, out vec3 cRayleigh, out vec3 cMie, out vec3 cOzone) {
