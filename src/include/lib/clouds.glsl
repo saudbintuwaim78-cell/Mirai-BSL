@@ -536,7 +536,9 @@ void applyEndClouds(
     vec4 transmittance;
     vec3 atmScattering = calcAtmosphereEnd(endAtmParams, transmittance);
 
-    vec3 cloudsColor = (clouds.r * scatterColor * 0.05) * transmittance.rgb;
+    // Bliss-style luminous lavender-magenta End clouds
+    vec3 blissCloudTint = scatterColor * vec3(0.58, 0.24, 0.82) * 0.22;
+    vec3 cloudsColor = (clouds.r * blissCloudTint) * transmittance.rgb;
     cloudsColor += atmScattering * (1.0 - clouds.b);
     outColor = clouds.b * outColor + cloudsColor;
 }
