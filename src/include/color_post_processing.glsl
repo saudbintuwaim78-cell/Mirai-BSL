@@ -31,7 +31,7 @@ SAMPLER2D(s_RasterizedColor);
 const float PURKINJE_LUM_MIN = -3.0;
 const float PURKINJE_LUM_MAX = 4.0;
 const float PURKINJE_FADE_END = -0.5;
-const float PURKINJE_STRENGTH = 1.0;
+const float PURKINJE_STRENGTH = 0.35;
 const float PURKINJE_CURVE = 2.0;
 const float PURKINJE_PIXEL_DARK_EV = -4.0;
 const float PURKINJE_PIXEL_BRIGHT_EV = -0.5;
@@ -63,31 +63,27 @@ vec3 applyPurkinje(vec3 color, float adaptation) {
     return mix(color, rodColor, amount);
 }
 
-// https://www.shadertoy.com/view/dtSGD1
-const mat3 AGX_INSET = mat3(
-    0.8817991968, 0.0317991968, 0.0317991968,
-    0.0588226238, 0.9088226238, 0.0588226238,
-    0.0593781794, 0.0593781794, 0.9093781794
-);
+// BSL-tuned warm filmic tonemapping & color grading
+vec3 bslTonemap(vec3 color) {
+    // 1. Warm golden sunlight balance & soft exposure boost
+    color *= vec3(1.07, 1.01, 0.90) * 1.12;
 
-const mat3 AGX_OUTSET = mat3(
-    1.1390597685, -0.0374108197, -0.0374108197,
-    -0.0692030869, 1.1072675014, -0.0692030869,
-    -0.0698566816, -0.0698566816, 1.1066139066
-);
+    // 2. Smooth ACES filmic curve for soft shadows and clean highlights
+    float a = 2.51;
+    float b = 0.03;
+    float c = 2.43;
+    float d = 0.59;
+    float e = 0.14;
+    color = clamp((color * (a * color + b)) / (color * (c * color + d) + e), 0.0, 1.0);
 
-vec3 openDomainToNormalizedLog2(vec3 openDomain) {
-    vec3 l = clamp(log2(max(openDomain, vec3(EPS_5)) / MIDDLE_GRAY), -10.0, 6.5);
-    return l * 0.0606060606 + 0.6060606061;
-}
+    // 3. Gentle BSL saturation lift (keeps grass and skies vibrant)
+    float luma = dot(color, LUMA_REC709);
+    color = mix(vec3(luma), color, 1.14);
 
-vec3 agxCurve3(vec3 v) {
-    vec3 x = v - 0.6060606061;
-    vec3 s = step(0.0, x);
-    vec3 r = pow(1.0 + mix(vec3(18.69397673), vec3(128.87305367), s)
-        * pow(abs(x), mix(vec3(1.9), vec3(3.1), s)),
-        mix(vec3(-0.5263157895), vec3(-0.3225806452), s));
-    return 0.5 + 2.5 * x * r;
+    // 4. Subtle contrast curve (prevents washed-out blacks)
+    color = pow(clamp(color, 0.0, 1.0), vec3(0.97));
+
+    return color;
 }
 
 in vec2 v_texcoord0;
@@ -108,11 +104,7 @@ void main() {
     vec4 overlayCol = texture(s_RasterizedColor, v_texcoord0);
     inputColor = mix(inputColor, overlayCol.rgb, overlayCol.a);
 
-    vec3 outColor = AGX_INSET * inputColor;
-    outColor = openDomainToNormalizedLog2(outColor);
-    outColor = agxCurve3(outColor);
-    outColor = AGX_OUTSET * outColor;
-
+    vec3 outColor = bslTonemap(inputColor);
     outColor = clamp(outColor, 0.0, 1.0);
 
     fragColor = vec4(outColor, 1.0);
