@@ -30,10 +30,11 @@ SAMPLER2D(s_BlurPyramidTexture);
 
 #include "lib/common.glsl"
 
+// Gentler Karis average so warm torches and sunlit edges bloom smoothly like BSL
 float karisAverage(vec3 col) {
     col = max(col, vec3(0.0));
     col = pow(col, vec3(1.0 / 2.2));
-    return 1.0 / (1.0 + max(luminance(col) - 4.0, 0.0));
+    return 1.0 / (1.0 + max(luminance(col) - 2.2, 0.0));
 }
 
 in vec2 v_texcoord0;
@@ -44,7 +45,8 @@ void main() {
     vec2 uv = (floor(ViewportScale.zw * ViewportScale.xy) - 0.5) / ViewportScale.zw;
 
 #if BLOOM_BLEND_PASS || DF_UP_SAMPLE_PASS
-    vec2 o = ViewportScale.xy / ViewportScale.zw;
+    // Slightly wider filter radius for BSL's soft, dreamy light bleed
+    vec2 o = (ViewportScale.xy / ViewportScale.zw) * 1.45;
 
     // Take 9 samples around current texel:
     // a - b - c
@@ -71,7 +73,9 @@ void main() {
 
 #if BLOOM_BLEND_PASS
     vec3 baseColor = texture(s_HDRi, v_texcoord0).rgb;
-    fragColor = vec4(baseColor + bloom * BloomParams.r, 1.0);
+    // Warm golden BSL bloom tint & gentle intensity boost
+    vec3 bslBloom = bloom * vec3(1.06, 1.01, 0.92) * (BloomParams.r * 1.35);
+    fragColor = vec4(baseColor + bslBloom, 1.0);
 #else
     fragColor = vec4(bloom, 1.0);
 #endif
@@ -104,9 +108,6 @@ void main() {
     vec3 l = texture(s_BlurPyramidTexture, min(v_texcoord0 + vec2(-o.x, -o.y), uv)).rgb;
     vec3 m = texture(s_BlurPyramidTexture, min(v_texcoord0 + vec2(o.x, -o.y), uv)).rgb;
 
-    // yes, I apply karis average to every downscale pass
-    // because there's no way to know which is the first pass is (THRESHOLDED_DOWN_SAMPLE_PASS is also unused meh..)
-    // that why I change its luma weight
     vec3 groups[5];
     groups[0] = (a + b + d + e) * (0.125 / 4.0);
     groups[1] = (b + c + e + f) * (0.125 / 4.0);
